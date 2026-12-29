@@ -1,0 +1,10 @@
+# Lightweight API-only dependencies for Render Free (512 MB RAM)
+# Excludes Gradio to keep builds fast and peak RSS low (~170 MB at startup).
+langchain
+langchain-google-genai
+langfuse
+redis
+langchain-redis
+fastapi
+uvicorn[standard]
+python-dotenv

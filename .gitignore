@@ -1,0 +1,21 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv/
+.env
+
+# Secrets, including copies such as "- Copy.env"
+*.env
+!.env.example
+
+# Gradio working files
+.gradio/
+
+# Jupyter checkpoints
+.ipynb_checkpoints/

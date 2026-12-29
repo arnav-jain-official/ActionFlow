@@ -1,0 +1,10 @@
+langchain
+langchain-google-genai
+langfuse
+redis
+langchain-redis
+fastapi
+uvicorn[standard]
+gradio
+python-dotenv
+-e .
