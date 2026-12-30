@@ -41,11 +41,10 @@ def is_abusive_or_unsafe(x: dict) -> bool:
 
 
 def is_non_actionable(x: dict) -> bool:
-    return (
-        not x["guard"].is_actionable
-        or clean_label(x.get("meeting_type", "")) == "non_actionable"
-        or len(_get_actions(x)) == 0
-    )
+    if len(_get_actions(x)) == 0:
+        return True
+    # Only drop extracted tasks when the guard explicitly flags the note as non-actionable
+    return not x["guard"].is_actionable
 
 
 def has_urgent_or_risk(x: dict) -> bool:

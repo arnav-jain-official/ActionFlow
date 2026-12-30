@@ -8,6 +8,7 @@ wheels/
 
 # Virtual environments
 .venv/
+venv/
 .env
 
 # Secrets, including copies such as "- Copy.env"

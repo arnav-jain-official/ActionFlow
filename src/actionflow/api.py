@@ -3,10 +3,10 @@
 # Swagger UI: http://localhost:8000/docs
 from typing import Literal
 
-from fastapi import Depends, FastAPI, Header, HTTPException, status
+from fastapi import FastAPI, HTTPException, status
 from pydantic import BaseModel, Field
 
-from actionflow import config
+from actionflow import cache, config, prompts
 from actionflow.pipeline import pipeline
 
 api = FastAPI(
@@ -14,15 +14,6 @@ api = FastAPI(
     description="Converts unstructured meeting notes into grounded, structured action items.",
     version="0.1.0",
 )
-
-
-def verify_api_key(x_api_key: str | None = Header(default=None)):
-    """Enforce X-API-Key header only when ACTIONFLOW_API_KEY is configured."""
-    if config.API_KEY and x_api_key != config.API_KEY:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid or missing X-API-Key header",
-        )
 
 
 class MeetingNotesRequest(BaseModel):
@@ -56,27 +47,16 @@ class AnalyzeResponse(BaseModel):
     action_count: int
 
 
-@api.get("/")
-def root():
+@api.get("/health")
+def health():
     return {
-        "service": "ActionFlow",
         "status": "ok",
-        "ui": "/ui",
-        "docs": "/docs",
-        "health": "/health",
+        "cache_enabled": cache.CACHE_ENABLED,
+        "langfuse_enabled": prompts.USE_LANGFUSE,
     }
 
 
-@api.get("/health")
-def health():
-    return {"status": "ok"}
-
-
-@api.post(
-    "/extract",
-    response_model=ExtractResponse,
-    dependencies=[Depends(verify_api_key)],
-)
+@api.post("/extract", response_model=ExtractResponse)
 def extract(item: MeetingNotesRequest):
     """Extract ONLY the strict project-statement schema: {'actions': [...]}."""
     result = pipeline.invoke(
@@ -86,11 +66,7 @@ def extract(item: MeetingNotesRequest):
     return {"actions": result["actions"]}
 
 
-@api.post(
-    "/analyze",
-    response_model=AnalyzeResponse,
-    dependencies=[Depends(verify_api_key)],
-)
+@api.post("/analyze", response_model=AnalyzeResponse)
 def analyze(item: MeetingNotesRequest):
     """Run the full pipeline and return actions, summary, follow-up, route, and guardrail flags."""
     return pipeline.invoke(
@@ -99,11 +75,7 @@ def analyze(item: MeetingNotesRequest):
     )
 
 
-@api.post(
-    "/batch",
-    response_model=list[AnalyzeResponse],
-    dependencies=[Depends(verify_api_key)],
-)
+@api.post("/batch", response_model=list[AnalyzeResponse])
 def batch_analyze(items: list[MeetingNotesRequest]):
     """Process multiple meeting notes concurrently (capped to protect Gemini rate limits)."""
     if len(items) > 10:

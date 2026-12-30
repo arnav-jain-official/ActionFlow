@@ -7,7 +7,7 @@ from actionflow import config
 
 CACHE_ENABLED = False
 
-# Skip quickly if REDIS_URL is not configured (avoids slow startup timeouts on Leapcell)
+# Skip quickly if REDIS_URL is not configured (avoids startup timeouts)
 if not config.REDIS_URL:
     print("Redis cache is OFF (REDIS_URL not set)")
 else:

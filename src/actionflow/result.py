@@ -10,6 +10,11 @@ PLACEHOLDERS = {
     "not specified", "not mentioned", "not available", "not_available", "missing",
 }
 
+VAGUE_DEADLINES = {
+    "later", "eventually", "someday", "when possible", "when free",
+    "if time permits", "spare time", "no rush", "at some point", "no deadline",
+}
+
 OWNER_STOPWORDS = {"the", "and", "or", "team", "mr", "ms", "mrs", "dr", "by", "to", "for"}
 
 DEADLINE_SYNONYMS = {
@@ -24,9 +29,10 @@ DEADLINE_SYNONYMS = {
 TOKEN_RE = re.compile(r"[a-z0-9]+")
 
 
-def _normalize_missing(value: str | None) -> str:
+def _normalize_missing(value: str | None, *, is_deadline: bool = False) -> str:
     cleaned = re.sub(r"\s+", " ", str(value or "")).strip(" .,:;")
-    if cleaned.lower() in PLACEHOLDERS:
+    lower = cleaned.lower()
+    if lower in PLACEHOLDERS or (is_deadline and lower in VAGUE_DEADLINES):
         return "not_available"
     return cleaned
 
@@ -111,7 +117,7 @@ def build_result(x: dict) -> dict:
                 owner = "not_available"
                 post_flags.append("ungrounded_owner_removed")
 
-            deadline = _normalize_missing(data.get("deadline"))
+            deadline = _normalize_missing(data.get("deadline"), is_deadline=True)
             deadline, _ = redact_secrets(deadline)
             if not _deadline_grounded(deadline, notes_lower):
                 deadline = "not_available"

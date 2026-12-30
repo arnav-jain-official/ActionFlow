@@ -17,7 +17,3 @@ CACHE_SECONDS = 24 * 60 * 60  # keep cached LLM answers for one day
 MIN_NOTE_LENGTH = 5
 MAX_NOTE_LENGTH = 10000
 MAX_ACTIONS = 50
-
-# Optional deployment auth
-API_KEY = os.environ.get("ACTIONFLOW_API_KEY", "").strip()
-UI_PASSWORD = os.environ.get("UI_PASSWORD", "").strip()

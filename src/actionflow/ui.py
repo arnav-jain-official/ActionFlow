@@ -96,8 +96,7 @@ def build_ui() -> gr.Blocks:
 
 
 def main():
-    auth = ("admin", config.UI_PASSWORD) if config.UI_PASSWORD else None
-    build_ui().launch(share=False, auth=auth)
+    build_ui().launch(share=False)
 
 
 if __name__ == "__main__":
