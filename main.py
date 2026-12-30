@@ -10,6 +10,6 @@ if str(SRC_DIR) not in sys.path:
 import gradio as gr  # noqa: E402
 
 from actionflow.api import api  # noqa: E402
-from actionflow.ui import build_ui  # noqa: E402
+from actionflow.ui import build_ui, ui_launch_kwargs  # noqa: E402
 
-app = gr.mount_gradio_app(api, build_ui(), path="/")
+app = gr.mount_gradio_app(api, build_ui(), path="/", **ui_launch_kwargs())
