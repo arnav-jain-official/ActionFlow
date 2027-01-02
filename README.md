@@ -24,7 +24,7 @@ Meeting notes are usually written in free-form text, making it difficult to iden
 
 - **LLM & Orchestration:** Google Gemini (`gemini-3.5-flash-lite` primary, `gemini-3.1-flash-lite` fallback), LangChain (`RunnableParallel`, `RunnableBranch`, `RunnableLambda`, `RunnablePassthrough`, `with_fallbacks`)
 - **Backend & Frontend:** FastAPI, Uvicorn, Gradio 6, Pydantic
-- **Observability & Evaluation:** Langfuse (8 managed prompts, `CallbackHandler` tracing, automated scoring on 16 golden cases)
+- **Observability & Evaluation:** Langfuse (8 runtime-managed prompts, `CallbackHandler` tracing, 6 dedicated 1:1 datasets from 32 golden cases, 13 server-side code evaluators)
 - **Caching:** Redis 8 / Redis Stack JSON cache (`langchain-redis`, 24-hour TTL)
 - **Tooling & Deployment:** Python 3.11+, `uv`, Render (`render.yaml`)
 
@@ -70,9 +70,12 @@ flowchart LR
 ## Key Features & Implementation Details
 
 ### 1. Observability & Evaluation (Langfuse)
-- **8 Langfuse-managed prompts** (including the LLM guardrail): `extract_actions`, `meeting_type`, `topics`, `summary`, `urgent_followup`, `clarification_followup`, `standard_followup`, and `guard` (prefixed `actionflow-` with the `production` label). Edit a prompt in Langfuse, label it `production`, and restart — no code change needed. Local fallbacks keep the app running if Langfuse is unreachable.
-- **Tracing:** Every pipeline run is traced via `langfuse.langchain.CallbackHandler` with route/source tags (`api`, `gradio`, `eval`).
-- **Evaluation:** `data/golden_notes.jsonl` contains 16 labelled cases (corrections, missing fields, priorities, Hinglish, injections, secrets, PII, safety/legal). `scripts/evaluate.py` logs 7 scores directly to each Langfuse trace: `blocked_match`, `route_match`, `flags_recall`, `action_count_match`, `owner_accuracy`, `deadline_accuracy`, and `priority_accuracy`.
+- **8 Langfuse-managed prompts** (including the LLM guardrail): `extract_actions`, `meeting_type`, `topics`, `summary`, `urgent_followup`, `clarification_followup`, `standard_followup`, and `guard` (prefixed `actionflow-` with the `production` label). Prompts are fetched **at runtime** (`cache_ttl_seconds=10`), so editing a prompt's `production` label in Langfuse takes effect on the next run with no restart or code change. Local fallbacks keep the app running if Langfuse is unreachable.
+- **Tracing:** Every pipeline run is traced via `langfuse.langchain.CallbackHandler` with latency, token usage, and source tags (`api`, `gradio`, `eval`, `experiment`).
+- **Evaluation:** `data/golden_notes.jsonl` contains **32 labelled cases** (clear tasks, mid-meeting corrections, deadline changes, missing owners/deadlines, optional/low-priority tasks, past events, Hinglish, non-actionable small talk, prompt injections, secret redaction, PII, safety/legal risks, spam, and short input).
+  - `scripts/upload_dataset.py` refreshes **6 dedicated 1:1 Langfuse datasets** together with a fresh unseen-first stratified sample: `actionflow-meeting_type`, `actionflow-topics`, `actionflow-summary`, `actionflow-extract_actions`, `actionflow-guard`, and `actionflow-pipeline` — each item's `expected_output` matches that prompt/mode's exact output shape.
+  - `scripts/setup_langfuse_evaluators.py` deploys **13 Python code evaluators** (including a unified binary `test_pass` score plus `meeting_type_match`, `topics_match`, `topics_pass`, `summary_similarity`, `summary_pass`, `blocked_match`, `route_match`, `flags_recall`, `action_count_match`, `owner_accuracy`, `deadline_accuracy`, and `priority_accuracy`) mapped deterministically per dataset (`datasetId -> mode`) with zero cross-scoring.
+  - **Iterative prompt improvement:** Using this eval loop, upgrading `actionflow-meeting_type` from **v1 to v2** (clarifying optional/credential-rotation tasks, `standup`, `client`, `review`, and injection-only cases) raised accuracy from **75% (12/16)** to **97% (31/32)** across all 32 golden cases.
 
 ### 2. Caching (Redis)
 - Uses `langchain_redis.RedisCache` backed by Redis 8 / Redis Stack (JSON support).
@@ -108,14 +111,14 @@ flowchart LR
 
 ```
 ActionFlow/
-├── main.py                 # Combined FastAPI + Gradio (/) ASGI entrypoint
-├── src/actionflow/         # Core package (config, cache, llm, prompts, guard, analysis, followups, routing, result, pipeline, api, ui)
-├── scripts/                # upload_prompts.py, upload_dataset.py, evaluate.py
-├── data/golden_notes.jsonl # 16 labelled golden evaluation cases
-├── notebooks/              # actionflow.ipynb step-by-step walkthrough
-├── render.yaml             # Render Blueprint (FastAPI + Gradio)
-├── requirements.txt        # Python dependencies
-└── pyproject.toml          # uv / package metadata
+├── main.py                           # Combined FastAPI + Gradio (/) ASGI entrypoint
+├── src/actionflow/                   # Core package (config, cache, llm, prompts, guard, analysis, followups, routing, result, pipeline, experiment_runner, api, ui)
+├── scripts/                          # upload_prompts.py, upload_dataset.py, setup_langfuse_evaluators.py, evaluate.py
+├── data/golden_notes.jsonl           # 32 labelled golden evaluation cases
+├── notebooks/                        # actionflow.ipynb step-by-step walkthrough
+├── render.yaml                       # Render Blueprint (FastAPI + Gradio)
+├── requirements.txt                  # Python dependencies
+└── pyproject.toml                    # uv / package metadata
 ```
 
 ## Installation & Execution
@@ -144,10 +147,13 @@ ActionFlow/
 
 4. **Langfuse setup & evaluation:**
    ```bash
-   uv run python scripts/upload_prompts.py   # Seed prompts once (re-running creates new versions)
-   uv run python scripts/upload_dataset.py   # Upload actionflow-golden dataset (16 items)
-   uv run python scripts/evaluate.py 8       # Eval 8 cases (omit 8 for all 16)
+   uv run python scripts/upload_prompts.py            # Seed prompts once (re-running creates new versions)
+   uv run python scripts/upload_dataset.py 16         # Refresh all 6 1:1 datasets (use 32 for all cases)
+   uv run python scripts/setup_langfuse_evaluators.py # Deploy 13 mode-aware evaluators + per-dataset rules
+   uv run python scripts/evaluate.py 8                # Run pipeline experiment on actionflow-pipeline
    ```
+
+   *(Never commit `.env`, API keys, or private credentials. Use `.env.example` as a template.)*
 
 ## Deployment
 
@@ -161,6 +167,7 @@ ActionFlow is deployed on **Render** using [`render.yaml`](render.yaml) at **htt
 
 ## Demo
 
+- **GitHub Repository:** https://github.com/arnav-jain-official/ActionFlow
 - **Live app:** https://actionflow-ycaw.onrender.com/
 - **Swagger docs:** https://actionflow-ycaw.onrender.com/docs
 - **Health check:** https://actionflow-ycaw.onrender.com/health

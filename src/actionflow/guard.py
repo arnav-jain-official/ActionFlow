@@ -4,6 +4,7 @@
 #   Layer 3: deterministic output post-guard (grounding + secret scrubbing in result.py)
 import re
 
+from langchain_core.runnables import RunnableLambda
 from pydantic import BaseModel, Field
 
 from actionflow import config
@@ -141,8 +142,13 @@ class GuardResult(BaseModel):
     )
 
 
-guard_prompt = get_prompt("guard")
+def _guard(x):
+    # Fetch prompt at runtime so Langfuse prompt/label changes apply without restart.
+    prompt = get_prompt("guard")
+    chain = prompt | main_model.with_structured_output(GuardResult).with_fallbacks(
+        [fallback_model.with_structured_output(GuardResult)]
+    )
+    return chain.invoke(x)
 
-guard_chain = guard_prompt | main_model.with_structured_output(GuardResult).with_fallbacks(
-    [fallback_model.with_structured_output(GuardResult)]
-)
+
+guard_chain = RunnableLambda(_guard)

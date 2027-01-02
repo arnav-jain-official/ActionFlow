@@ -43,8 +43,12 @@ def _build_followup_input(x: dict) -> dict:
 
 
 def _make_followup_chain(prompt_name: str, route: str):
-    chain = RunnableLambda(_build_followup_input) | get_prompt(prompt_name) | llm | StrOutputParser()
-    return chain | RunnableLambda(lambda msg: {"route": route, "message": msg.strip()})
+    # Fetch prompt at runtime so Langfuse prompt/label changes apply without restart.
+    def _run(x):
+        chain = RunnableLambda(_build_followup_input) | get_prompt(prompt_name) | llm | StrOutputParser()
+        return {"route": route, "message": chain.invoke(x).strip()}
+
+    return RunnableLambda(_run)
 
 
 # LLM-backed follow-up generators selected by RunnableBranch

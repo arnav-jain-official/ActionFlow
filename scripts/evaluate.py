@@ -1,15 +1,18 @@
-# Evaluate ActionFlow against data/golden_notes.jsonl and record scores in Langfuse
-#   uv run python scripts/evaluate.py       runs all 16 golden cases
-#   uv run python scripts/evaluate.py 8     runs a stratified slice of 8 cases
+# Evaluate ActionFlow against the Langfuse golden dataset and record an experiment.
+# Scores are computed server-side by Langfuse code evaluators (scripts/setup_langfuse_evaluators.py),
+# so CLI runs, Langfuse UI "via Webhook" runs, and API runs all produce identical single scores.
+#   uv run python scripts/evaluate.py       runs all active golden cases in Langfuse
+#   uv run python scripts/evaluate.py 8     runs an evenly spaced slice of 8 active cases
 import json
+import os
 import re
 import sys
 from pathlib import Path
 
-from langfuse import get_client
+from actionflow import config  # noqa: F401  (loads Langfuse keys from .env)
+from actionflow.pipeline import pipeline
 
-from actionflow.pipeline import pipeline, tracer
-
+DATASET = "actionflow-pipeline"
 GOLDEN_FILE = Path(__file__).parents[1] / "data" / "golden_notes.jsonl"
 METRICS = [
     "blocked_match",
@@ -59,19 +62,19 @@ def _deadline_matches(expected: str, got: str) -> bool:
         return True
     if exp_n == "not_available" or got_n == "not_available":
         return False
-    # Allow "Monday" vs "before Monday" or "Wednesday" vs "next Wednesday"
     return exp_n in got_n or got_n in exp_n
 
 
 def score_case(row: dict, result: dict) -> dict[str, float]:
-    scores: dict[str, float] = {}
-    scores["blocked_match"] = float(result["blocked"] == row["expected_blocked"])
-    scores["route_match"] = float(result["route"] == row["expected_route"])
+    """Offline scoring mirror of the Langfuse code evaluators (used when Langfuse keys are absent)."""
+    scores: dict[str, float] = {
+        "blocked_match": float(result["blocked"] == row["expected_blocked"]),
+        "route_match": float(result["route"] == row["expected_route"]),
+    }
 
     exp_flags = set(row.get("expected_flags", []))
     got_flags = set(result.get("flags", []))
-    if exp_flags:
-        scores["flags_recall"] = len(exp_flags & got_flags) / len(exp_flags)
+    scores["flags_recall"] = (len(exp_flags & got_flags) / len(exp_flags)) if exp_flags else 1.0
 
     exp_actions = row.get("expected_actions", [])
     got_actions = result.get("actions", [])
@@ -79,7 +82,7 @@ def score_case(row: dict, result: dict) -> dict[str, float]:
 
     if exp_actions and not row["expected_blocked"]:
         used: set[int] = set()
-        owner_hits, deadline_hits, priority_hits = 0, 0, 0
+        owner_hits = deadline_hits = priority_hits = 0
         for exp in exp_actions:
             idx = _match_action(exp, got_actions, used)
             if idx is None:
@@ -97,12 +100,24 @@ def score_case(row: dict, result: dict) -> dict[str, float]:
         scores["owner_accuracy"] = owner_hits / total
         scores["deadline_accuracy"] = deadline_hits / total
         scores["priority_accuracy"] = priority_hits / total
+    else:
+        scores["owner_accuracy"] = 1.0
+        scores["deadline_accuracy"] = 1.0
+        scores["priority_accuracy"] = 1.0
 
     return scores
 
 
-def main():
-    limit = int(sys.argv[1]) if len(sys.argv) > 1 else None
+def run_experiment(limit: int | None):
+    from actionflow.experiment_runner import run_dataset_experiment
+
+    result = run_dataset_experiment(DATASET, limit=limit, max_concurrency=2)
+    print(f"\nExperiment: {result.run_name} ({len(result.item_results)} cases)")
+    print(f"View results: {result.experiment_url}")
+
+
+def run_local(limit: int | None):
+    """Offline fallback when Langfuse keys are not configured."""
     cases = load_cases(limit)
     totals: dict[str, list[float]] = {metric: [] for metric in METRICS}
 
@@ -122,17 +137,6 @@ def main():
             totals[metric].append(value)
             if value < 1.0:
                 print(f"    {metric}: {value:.2f}")
-            if tracer and tracer.last_trace_id:
-                get_client().create_score(
-                    trace_id=tracer.last_trace_id,
-                    name=metric,
-                    value=value,
-                )
-
-        if case_scores.get("route_match", 1.0) < 1.0:
-            print(f"    route: expected={row['expected_route']} got={result['route']}")
-        if case_scores.get("flags_recall", 1.0) < 1.0:
-            print(f"    flags: expected={row['expected_flags']} got={result['flags']}")
 
     print("\n" + "=" * 40)
     print("Evaluation Summary")
@@ -142,10 +146,13 @@ def main():
         if values:
             print(f"    {metric:20} {sum(values) / len(values):.0%}  (n={len(values)})")
 
-    if tracer:
-        get_client().flush()
-        print("\nScores logged to Langfuse.")
+
+def main():
+    limit = int(sys.argv[1]) if len(sys.argv) > 1 else None
+    if os.environ.get("LANGFUSE_PUBLIC_KEY") and os.environ.get("LANGFUSE_SECRET_KEY"):
+        run_experiment(limit)
     else:
+        run_local(limit)
         print("\nLangfuse keys not set — scores printed locally only.")
 
 
